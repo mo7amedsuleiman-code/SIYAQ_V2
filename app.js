@@ -27,7 +27,7 @@
   };
 
   const BASE_RULES = [
-    { id: 1001, original: 'موبايل، محمول', green: 'جوال', white: 'جوال', sector: 'أساسيات', fit: 'نعم', action: 'map', source: 'system', note: '' },
+    { id: 1001, original: 'موبايل', green: 'جوال', white: 'جوال', sector: 'أساسيات', fit: 'نعم', action: 'map', source: 'system', note: '' },
     { id: 1002, original: 'إزاي', green: 'كيف', white: 'كيف', sector: 'أساسيات', fit: 'نعم', action: 'map', source: 'system', note: '' },
     { id: 1003, original: 'إيه', green: 'وش', white: 'ما', sector: 'أساسيات', fit: 'نعم', action: 'map', source: 'system', note: '' },
     { id: 1004, original: 'كام', green: 'كم', white: 'كم', sector: 'أساسيات', fit: 'نعم', action: 'map', source: 'system', note: '' },
@@ -39,6 +39,7 @@
   ];
 
   let lexicon = [...BASE_RULES];
+  let csvLoadedCount = 0;
   const $ = (id) => document.getElementById(id);
 
   function showToast(msg) {
@@ -47,7 +48,14 @@
     toast.textContent = msg;
     toast.classList.remove('hidden');
     clearTimeout(showToast._t);
-    showToast._t = setTimeout(() => toast.classList.add('hidden'), 2200);
+    showToast._t = setTimeout(() => toast.classList.add('hidden'), 2400);
+  }
+
+  function setCsvBadge(text, state) {
+    const el = $('csvStatusBadge');
+    if (!el) return;
+    el.textContent = text;
+    el.className = 'csv-status ' + (state || '');
   }
 
   function parseCsvRow(line) {
@@ -56,14 +64,9 @@
     let inQuotes = false;
     for (let i = 0; i < line.length; i++) {
       const ch = line[i];
-      if (ch === '"') {
-        inQuotes = !inQuotes;
-      } else if (ch === ',' && !inQuotes) {
-        result.push(current.trim());
-        current = '';
-      } else {
-        current += ch;
-      }
+      if (ch === '"') inQuotes = !inQuotes;
+      else if (ch === ',' && !inQuotes) { result.push(current.trim()); current = ''; }
+      else current += ch;
     }
     result.push(current.trim());
     return result;
@@ -79,12 +82,11 @@
       const [original, green, white, sector, fit, action, note] = parseCsvRow(lines[i]);
       const normalizedAction = (action || 'map').toLowerCase();
       if (!original) continue;
-      if (normalizedAction === 'drop') {
-        dropped++;
-        continue;
-      }
-      lexicon.unshift({
-        id: Date.now() + i,
+      if (normalizedAction === 'drop') { dropped++; continue; }
+
+      const existingIdx = lexicon.findIndex((item) => item.original === original);
+      const record = {
+        id: existingIdx > -1 ? lexicon[existingIdx].id : (Date.now() + i),
         original,
         green: green || original,
         white: white || green || original,
@@ -93,75 +95,78 @@
         action: normalizedAction,
         note: note || '',
         source: sourceLabel
-      });
+      };
+      if (existingIdx > -1) lexicon[existingIdx] = record;
+      else lexicon.unshift(record);
       imported++;
     }
+
+    csvLoadedCount += imported;
+    setCsvBadge(`ملحق CSV: ${imported} مفردة`, 'ok');
     renderLexicon();
     return { imported, dropped };
   }
 
-  // استدعاء ملف الملحق siyaq-lexicon.csv تلقائياً من نفس الفولدر
   async function loadExternalLexicon() {
     try {
-      const res = await fetch('siyaq-lexicon.csv');
-      if (!res.ok) return;
+      const res = await fetch('siyaq-lexicon.csv', { cache: 'no-store' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
       const csvText = await res.text();
       const { imported, dropped } = mergeCsvText(csvText, 'custom');
-      if (imported > 0) {
-        showToast(`تم تحميل ملحق القاموس (${imported} مفردة / استبعاد ${dropped})`);
-      }
+      showToast(`تم تحميل siyaq-lexicon.csv (${imported} مفردة / استبعاد ${dropped})`);
     } catch {
-      // في حال الفتح المباشر من ملف file:// قد يمنع المتصفح fetch، ويمكن الاستيراد اليدوي من الزر
+      setCsvBadge('ملحق CSV: غير محمّل (استخدم استيراد CSV)', 'warn');
     }
   }
 
   function enterWorkspace() {
-    const email = ($('loginEmail').value || 'row7@siyaq.sa').trim();
-    const sector = $('loginSector').value || 'Row Seven — إعلام ومؤسسات';
-    $('userEmailDisplay').textContent = email;
-    $('userSectorDisplay').textContent = sector;
-    $('authScreen').classList.add('hidden');
-    $('mainApp').classList.remove('hidden');
+    const email = ($('loginEmail')?.value || 'row7@siyaq.sa').trim();
+    const sector = $('loginSector')?.value || 'Row Seven — إعلام ومؤسسات';
+    if ($('userEmailDisplay'))$('userEmailDisplay').textContent = email;
+    if ($('userSectorDisplay'))$('userSectorDisplay').textContent = sector;
+    $('authScreen')?.classList.add('hidden');$('mainApp')?.classList.remove('hidden');
     renderLexicon();
   }
 
   function logoutWorkspace() {
-    $('mainApp').classList.add('hidden');
-    $('authScreen').classList.remove('hidden');
+    $('mainApp')?.classList.add('hidden');$('authScreen')?.classList.remove('hidden');
   }
 
   function switchTab(tab) {
     const isLex = tab === 'lexicon';
-    $('tabEditor').classList.toggle('hidden', isLex);
-    $('tabLexicon').classList.toggle('hidden', !isLex);
-    $('navEditor').classList.toggle('active', !isLex);
-    $('navLexicon').classList.toggle('active', isLex);
+    $('tabEditor')?.classList.toggle('hidden', isLex);$('tabLexicon')?.classList.toggle('hidden', !isLex);
+    $('navEditor')?.classList.toggle('active', !isLex);$('navLexicon')?.classList.toggle('active', isLex);
     if (isLex) renderLexicon();
   }
 
+  function setNotesBar(text, isInfo = false) {
+    const bar = $('appliedTermsBar');
+    if (!bar) return;
+    bar.textContent = text;
+    bar.classList.toggle('info', isInfo);
+    bar.classList.remove('hidden');
+  }
+
   function runLocalization(matchedKey = null) {
-    const raw = ($('sourceText').value || '').trim();
-    const tone = $('toneSelect').value;
-    $('engineStatus').textContent =
-      tone === 'green' ? 'سعودية خضراء (محلية أصيلة)' : 'سعودية بيضاء (مؤسسية)';
+    const raw = ($('sourceText')?.value || '').trim();
+    const tone = $('toneSelect')?.value || 'green';
+    if ($('engineStatus')) {$('engineStatus').textContent =
+        tone === 'green' ? 'سعودية خضراء (محلية أصيلة)' : 'سعودية بيضاء (مؤسسية)';
+    }
 
     if (!raw) {
-      $('resultBox').textContent = 'اكتب نصاً أو اختر مثالاً من الأعلى.';
-      $('appliedTermsBar').classList.add('hidden');
+      if ($('resultBox'))$('resultBox').textContent = 'اكتب نصاً أو اختر مثالاً من الأعلى.';
+      $('appliedTermsBar')?.classList.add('hidden');
       return;
     }
 
     const detectedKey = matchedKey || Object.keys(EXAMPLES).find((k) => EXAMPLES[k].source.trim() === raw);
     if (detectedKey) {
       const ex = EXAMPLES[detectedKey];
-      $('resultBox').textContent = tone === 'green' ? ex.green : ex.white;
-      $('engineStatus').textContent = 'سيناريو معتمد';
-      if (ex.warnings.length) {
-        $('appliedTermsBar').textContent = 'ملاحظات «تجنب»: ' + ex.warnings.join(' • ');
-        $('appliedTermsBar').classList.remove('hidden');
-      } else {
-        $('appliedTermsBar').classList.add('hidden');
-      }
+      if ($('resultBox'))$('resultBox').textContent = tone === 'green' ? ex.green : ex.white;
+      if ($('engineStatus'))$('engineStatus').textContent = 'سيناريو معتمد';
+      if (ex.warnings.length) setNotesBar('ملاحظات «تجنب»: ' + ex.warnings.join(' • '), false);
+      else setNotesBar('تم تطبيق السيناريو المعتمد بدون ملاحظات.', true);
       return;
     }
 
@@ -169,7 +174,10 @@
     const replacements = [];
     const reviews = [];
 
-    lexicon.forEach((item) => {
+    // ترتيب القواعد الأطول أولاً لتفادي الاستبدال الجزئي
+    const ordered = [...lexicon].sort((a, b) => (b.original || '').length - (a.original || '').length);
+
+    ordered.forEach((item) => {
       if (!item.original || !out.includes(item.original)) return;
       if (item.action === 'map') {
         const replacement = tone === 'white' ? (item.white || item.green) : item.green;
@@ -182,24 +190,29 @@
       }
     });
 
-    $('resultBox').textContent = out;
+    if ($('resultBox'))$('resultBox').textContent = out;
+
     const parts = [];
-    if (replacements.length) parts.push('استبدالات: ' + replacements.join(' | '));
+    if (replacements.length) parts.push('استبدالات (' + replacements.length + '): ' + replacements.join(' | '));
     if (reviews.length) parts.push('مراجعة: ' + reviews.join(' • '));
 
     if (parts.length) {
-      $('appliedTermsBar').textContent = parts.join(' — ');
-      $('appliedTermsBar').classList.remove('hidden');
+      setNotesBar(parts.join(' — '), false);
     } else {
-      $('appliedTermsBar').classList.add('hidden');
+      const csvHint = csvLoadedCount === 0
+        ? ' (ملاحظة: ملحق CSV غير محمّل؛ جرّب زر استيراد CSV أو شغّل عبر سيرفر محلي)'
+        : '';
+      setNotesBar('0 استبدال — لم يتم العثور على مطابقات في القاموس الحالي للنبرة المختارة.' + csvHint, true);
     }
   }
 
   function renderLexicon() {
+    const tbody = $('lexiconTableBody');
+    if (!tbody) return;
     const q = ($('searchLexicon')?.value || '').trim().toLowerCase();
     const src = $('filterSource')?.value || 'all';
     const act = $('filterAction')?.value || 'all';
-    if ($('lexiconBadge')) $('lexiconBadge').textContent = String(lexicon.length);
+    if ($('lexiconBadge'))$('lexiconBadge').textContent = String(lexicon.length);
 
     const rows = lexicon.filter((item) => {
       const okSrc = src === 'all' || item.source === src;
@@ -213,37 +226,31 @@
     });
 
     const actionLabel = { map: 'استبدال', keep: 'إبقاء', review: 'مراجعة' };
-    $('lexiconTableBody').innerHTML = rows.map((item) => `
+    tbody.innerHTML = rows.map((item) => `
       <tr>
         <td><strong>${item.original}</strong></td>
         <td style="color:var(--brand);font-weight:600;">${item.green}</td>
         <td>${item.white}</td>
         <td>${item.sector}</td>
         <td><span class="pill pill-${item.action || 'map'}">${actionLabel[item.action] || item.action}</span></td>
-        <td style="text-align:left;">
-          <button type="button" class="btn-delete" data-del="${item.id}">حذف</button>
-        </td>
+        <td style="text-align:left;"><button type="button" class="btn-delete" data-del="${item.id}">حذف</button></td>
       </tr>
     `).join('');
   }
 
-  // ربط الأحداث
-  $('enterBtn').addEventListener('click', enterWorkspace);
-  $('logoutBtn').addEventListener('click', logoutWorkspace);
-  $('brandHomeBtn').addEventListener('click', () => switchTab('editor'));
-  $('navEditor').addEventListener('click', () => switchTab('editor'));
-  $('navLexicon').addEventListener('click', () => switchTab('lexicon'));
-  $('localizeBtn').addEventListener('click', () => runLocalization());
-  $('toneSelect').addEventListener('change', () => runLocalization());
+  $('enterBtn')?.addEventListener('click', enterWorkspace);
+  $('logoutBtn')?.addEventListener('click', logoutWorkspace);$('brandHomeBtn')?.addEventListener('click', () => switchTab('editor'));
+  $('navEditor')?.addEventListener('click', () => switchTab('editor'));$('navLexicon')?.addEventListener('click', () => switchTab('lexicon'));
+  $('localizeBtn')?.addEventListener('click', () => runLocalization());$('toneSelect')?.addEventListener('change', () => runLocalization());
 
-  $('clearSourceBtn').addEventListener('click', () => {
-    $('sourceText').value = '';
-    $('resultBox').textContent = 'النتيجة ستظهر هنا.';
-    $('appliedTermsBar').classList.add('hidden');
+  $('clearSourceBtn')?.addEventListener('click', () => {
+    if ($('sourceText'))$('sourceText').value = '';
+    if ($('resultBox'))$('resultBox').textContent = 'النتيجة ستظهر هنا.';
+    $('appliedTermsBar')?.classList.add('hidden');
   });
 
-  $('copyBtn').addEventListener('click', () => {
-    const text = $('resultBox').textContent || '';
+  $('copyBtn')?.addEventListener('click', () => {
+    const text = $('resultBox')?.textContent || '';
     if (navigator.clipboard?.writeText) {
       navigator.clipboard.writeText(text).then(() => showToast('تم نسخ النص')).catch(() => showToast('تعذر النسخ'));
     }
@@ -252,15 +259,13 @@
   document.querySelectorAll('.chip[data-ex]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const k = btn.dataset.ex;
-      if (EXAMPLES[k]) {
-        $('sourceText').value = EXAMPLES[k].source;
+      if (EXAMPLES[k] && $('sourceText')) {$('sourceText').value = EXAMPLES[k].source;
         runLocalization(k);
       }
     });
   });
 
-  $('importCsvBtn').addEventListener('click', () => $('csvFileInput').click());
-  $('csvFileInput').addEventListener('change', (e) => {
+  $('importCsvBtn')?.addEventListener('click', () => $('csvFileInput')?.click());$('csvFileInput')?.addEventListener('change', (e) => {
     const file = e.target.files[0];
     if (!file) return;
     const reader = new FileReader();
@@ -272,40 +277,10 @@
     reader.readAsText(file, 'UTF-8');
   });
 
-  $('openModalBtn').addEventListener('click', () => $('termModal').classList.remove('hidden'));
-  $('closeModalBtn').addEventListener('click', () => $('termModal').classList.add('hidden'));
-  $('cancelModalBtn').addEventListener('click', () => $('termModal').classList.add('hidden'));
+  $('openModalBtn')?.addEventListener('click', () =>$('termModal')?.classList.remove('hidden'));
+  $('closeModalBtn')?.addEventListener('click', () =>$('termModal')?.classList.add('hidden'));
+  $('cancelModalBtn')?.addEventListener('click', () =>$('termModal')?.classList.add('hidden'));
 
-  $('saveTermBtn').addEventListener('click', () => {
-    const original = ($('termOriginal').value || '').trim();
-    const green = ($('termGreen').value || '').trim();
-    const white = ($('termWhite').value || '').trim() || green;
-    const sector = $('termSector').value || 'عام';
-    const action = $('termAction').value || 'map';
-    if (!original || !green) return;
-
-    lexicon.unshift({ id: Date.now(), original, green, white, sector, fit: 'عالية', action, note: '', source: 'custom' });
-    $('termOriginal').value = '';
-    $('termGreen').value = '';
-    $('termWhite').value = '';
-    $('termModal').classList.add('hidden');
-    renderLexicon();
-    showToast('تمت إضافة المصطلح');
-  });
-
-  $('lexiconTableBody').addEventListener('click', (e) => {
-    const btn = e.target.closest('button[data-del]');
-    if (!btn) return;
-    const id = Number(btn.dataset.del);
-    lexicon = lexicon.filter((item) => item.id !== id);
-    renderLexicon();
-    showToast('تم حذف المصطلح');
-  });
-
-  $('searchLexicon').addEventListener('input', renderLexicon);
-  $('filterSource').addEventListener('change', renderLexicon);
-  $('filterAction').addEventListener('change', renderLexicon);
-
-  renderLexicon();
-  loadExternalLexicon();
-})();
+  $('saveTermBtn')?.addEventListener('click', () => {
+    const original = ($('termOriginal')?.value || '').trim();
+    const green = ($('termGreen')?.value
